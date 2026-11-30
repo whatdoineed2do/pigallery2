@@ -1,3 +1,4 @@
+*.swp
 .angular/
 .idea/
 PiGallery2.iml
