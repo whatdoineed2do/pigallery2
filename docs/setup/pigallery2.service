@@ -1,0 +1,37 @@
+# /etc/systemd/system/pigallery2.service
+[Unit]
+Description=PiGallery2 Photo Gallery
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pigallery
+Group=pigallery
+WorkingDirectory=/opt/pigallery2
+
+# Adjust path if your Node/NVM/Volta binary lives elsewhere
+ExecStart=/usr/bin/node /opt/pigallery2/dist/backend/index.js
+
+Restart=on-failure
+RestartSec=5s
+
+# Environment & resource limits
+Environment=NODE_ENV=production
+Environment=PORT=80
+# Optional: pass config path or overrides if supported by your build
+# Environment=NODE_CONFIG_DIR=/etc/pigallery2
+
+# Hardening suitable for a local gallery service with media/config dirs
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/pigallery2 /var/lib/pigallery2 /mnt/photos
+
+# Prevent runaway memory spikes during batch indexing/thumbnailing
+MemoryMax=2G
+MemoryHigh=1536M
+
+[Install]
+WantedBy=multi-user.target
