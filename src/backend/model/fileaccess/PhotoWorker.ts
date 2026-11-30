@@ -3,7 +3,8 @@ import {Metadata, Sharp, SharpOptions} from 'sharp';
 import {Logger} from '../../Logger';
 import {FFmpeg} from '../FFmpeg';
 import {ExtensionDecorator} from '../extension/ExtensionDecorator';
-
+import {Config} from '../../../common/config/private/Config';
+import {resolveSharpSource} from './fileprocessing/RawPreviewExtractor';
 
 sharp.cache(false);
 
@@ -57,6 +58,7 @@ export interface MediaRendererInput extends RendererInput {
   smartSubsample: boolean;
   sharpOptions: SharpOptions;
   animate: boolean; // animates the output. Used for Gifs
+  supportedRawPreview?: string[];
 }
 
 export interface SvgRendererInput extends RendererInput {
@@ -118,16 +120,23 @@ export class ImageRendererFactory {
   public static async render(input: MediaRendererInput | SvgRendererInput, dryRun = false): Promise<void> {
 
     let image: Sharp;
-    if ((input as MediaRendererInput).mediaPath) {
+    const mediaInput = input as MediaRendererInput;
+    if (mediaInput.mediaPath) {
       Logger.silly(
         '[SharpRenderer] rendering photo:' +
-        (input as MediaRendererInput).mediaPath +
+        mediaInput.mediaPath +
         ', size:' +
         input.size
       );
-      image = sharp((input as MediaRendererInput).mediaPath, {
+      const rawPreviewFormats =
+	mediaInput.supportedRawPreview ?? Config.Media.Photo.supportedRawPreview;
+      const sharpSource = await resolveSharpSource(
+        mediaInput.mediaPath,
+        rawPreviewFormats
+      );
+      image = sharp(sharpSource, {
         failOnError: false,
-        animated: (input as MediaRendererInput).animate, ...((input as MediaRendererInput).sharpOptions || {})
+        animated: mediaInput.animate, ...(mediaInput.sharpOptions || {})
       });
     } else {
       const svg_buffer = Buffer.from((input as SvgRendererInput).svgString);
