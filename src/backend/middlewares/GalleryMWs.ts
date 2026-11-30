@@ -13,6 +13,7 @@ import {MediaDTO, MediaDTOUtils} from '../../common/entities/MediaDTO';
 import {VideoDTO} from '../../common/entities/VideoDTO';
 import {QueryParams} from '../../common/QueryParams';
 import {VideoProcessing} from '../model/fileaccess/fileprocessing/VideoProcessing';
+import {extractLargestRawPreview} from '../model/fileaccess/fileprocessing/RawPreviewExtractor';
 import {SearchQueryDTO, SearchQueryTypes, TextSearch, TextSearchQueryMatchTypes,} from '../../common/entities/SearchQueryDTO';
 import {SearchQueryUtils} from '../../common/SearchQueryUtils';
 import {LocationLookupException} from '../exceptions/LocationLookupException';
@@ -21,6 +22,7 @@ import {ServerTime} from './ServerTimingMWs';
 import {SortByTypes} from '../../common/entities/SortingMethods';
 import {RequestParams} from './RequestParams';
 import {RequestSession} from './RequestSession';
+import {Logger} from '../Logger';
 
 export class GalleryMWs {
   /**
@@ -343,11 +345,13 @@ export class GalleryMWs {
     const fullMediaPath = ProjectPath.resolveInImageFolder(mediaPath);
 
     // check if file exist
+    let fileStat;
     try {
       if (!fullMediaPath) {
         throw new Error('Path is outside of the image folder');
       }
-      if ((await fsp.stat(fullMediaPath)).isDirectory()) {
+      fileStat = await fsp.stat(fullMediaPath);
+      if (fileStat.isDirectory()) {
         return next();
       }
     } catch {
@@ -360,8 +364,51 @@ export class GalleryMWs {
       );
     }
 
-    req.resultPipe = fullMediaPath;
+    req.resultPipe = await GalleryMWs.resolveRawPreview(fullMediaPath, fileStat);
     return next();
+  }
+
+  private static async resolveRawPreview(
+    fullMediaPath: string,
+    fileStat: {mtimeMs: number; size: number}
+  ): Promise<string> {
+    const rawPreviewFormats = Config.Media.Photo.supportedRawPreview;
+    if (!Array.isArray(rawPreviewFormats) || rawPreviewFormats.length === 0) {
+      return fullMediaPath;
+    }
+
+    const ext = path.extname(fullMediaPath).toLowerCase().replace(/^\./, '');
+    const normalizedFormats = new Set(
+      rawPreviewFormats
+        .map((f) => f.trim().toLowerCase().replace(/^\./, ''))
+        .filter(Boolean)
+    );
+
+    if (normalizedFormats.size === 0 || !normalizedFormats.has(ext)) {
+      return fullMediaPath;
+    }
+
+    try {
+      const previewBuffer = await extractLargestRawPreview(fullMediaPath);
+      if (!previewBuffer || previewBuffer.length === 0) {
+        return fullMediaPath;
+      }
+
+      const tempDir = path.join(ProjectPath.TranscodedFolder, '.raw-preview-cache');
+      await fsp.mkdir(tempDir, {recursive: true});
+      const safeName =
+        Buffer.from(fullMediaPath).toString('base64url') +
+        `_${fileStat.mtimeMs}_${fileStat.size}.jpg`;
+      const extractedFilePath = path.join(tempDir, safeName);
+
+      await fsp.writeFile(extractedFilePath, previewBuffer);
+      return extractedFilePath;
+    } catch (err) {
+      Logger.debug(
+        `[GalleryMWs] RAW preview extraction failed for ${fullMediaPath}, falling back to original: ${(err as Error).message}`
+      );
+      return fullMediaPath;
+    }
   }
 
   public static async loadBestFitVideo(
