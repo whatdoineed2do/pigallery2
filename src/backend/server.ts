@@ -19,6 +19,7 @@ import {Event} from '../common/event/Event';
 import {ConfigClassBuilder} from 'typeconfig/node';
 import {ConfigClassOptions} from 'typeconfig/common';
 import {ServerConfig} from '../common/config/private/PrivateConfig';
+import {closeExifTool} from './model/fileaccess/fileprocessing/RawPreviewExtractor';
 
 declare const process: NodeJS.Process;
 
@@ -141,7 +142,9 @@ export class Server {
   private SIGTERM = () => {
     Logger.info(LOG_TAG, 'SIGTERM signal received');
     this.server.close(() => {
-      process.exit(0);
+      void this.cleanupExifTool().finally(() => {
+        process.exit(0);
+      });
     });
   };
 
@@ -209,6 +212,17 @@ export class Server {
 
         return trustProxyValue;
     }
+  }
+
+  private closingExifTool: Promise<void> | null = null;
+
+  private cleanupExifTool(): Promise<void> {
+    if (!this.closingExifTool) {
+      this.closingExifTool = closeExifTool().catch((err: unknown) => {
+        Logger.debug(LOG_TAG, 'Error closing ExifTool', err);
+      });
+    }
+    return this.closingExifTool;
   }
 
   public Stop(): Promise<void> {
