@@ -9,6 +9,7 @@ import {Logger} from '../../Logger';
 // @ts-ignore
 import * as exifr from 'exifr';
 import exifReader from 'exif-reader';
+import {exiftool} from 'exiftool-vendored';
 import sharp from 'sharp';
 import * as path from 'node:path';
 import {Utils} from '../../../common/Utils';
@@ -276,6 +277,9 @@ export class MetadataLoader {
         //in case of failure, set dimensions to 0 so they may be read via tags
         metadata.size = {width: 0, height: 0};
       } finally {
+	// try exiftool fallback
+	await MetadataLoader.populateRawDimensionsFallback(fullPath, metadata);
+
         if (isNaN(metadata.size.width) || metadata.size.width == null) {
           metadata.size.width = 0;
         }
@@ -394,6 +398,32 @@ export class MetadataLoader {
       orientation = parseInt(String(exif.tiff.Orientation), 10);
     }
     return orientation;
+  }
+
+  private static async populateRawDimensionsFallback(
+    fullPath: string,
+    metadata: PhotoMetadata
+  ): Promise<void> {
+    if (metadata.size.width > 1 && metadata.size.height > 1) {
+      return;
+    }
+
+    try {
+      const tags = await exiftool.read(fullPath);
+      const width = Number(tags.ImageWidth ?? tags.ExifImageWidth ?? tags.ExifImageWidth);
+      const height = Number(tags.ImageHeight ?? tags.ExifImageHeight ?? tags.ExifImageHeight);
+      if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+	return;
+      }
+
+      const orientation = Number(tags.Orientation ?? 1);
+      const sideways = orientation > 4;
+      metadata.size = sideways
+	? {width: height, height: width}
+	: {width, height};
+    } catch (err) {
+      Logger.debug(LOG_TAG, 'ExifTool dimension fallback failed for ' + fullPath + ': ' + String(err));
+    }
   }
 
   private static mapImageDimensions(metadata: PhotoMetadata, exif: ExifData, orientation: number) {
