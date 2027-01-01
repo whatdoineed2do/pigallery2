@@ -277,15 +277,23 @@ export class MetadataLoader {
         //in case of failure, set dimensions to 0 so they may be read via tags
         metadata.size = {width: 0, height: 0};
       } finally {
-	// try exiftool fallback
-	await MetadataLoader.populateRawDimensionsFallback(fullPath, metadata);
 
-        if (isNaN(metadata.size.width) || metadata.size.width == null) {
-          metadata.size.width = 0;
-        }
-        if (isNaN(metadata.size.height) || metadata.size.height == null) {
-          metadata.size.height = 0;
-        }
+	try {
+	  if (isNaN(metadata.size.width) || metadata.size.width == null || metadata.size.width == 0 ||
+	      isNaN(metadata.size.height) || metadata.size.height == null || metadata.size.height == 0) {
+	    await MetadataLoader.populateRawDimensionsFallback(fullPath, metadata);
+	  }
+	}
+	catch {
+	}
+	finally {
+	  if (isNaN(metadata.size.width) || metadata.size.width == null) {
+	    metadata.size.width = 0;
+	  }
+	  if (isNaN(metadata.size.height) || metadata.size.height == null) {
+	    metadata.size.height = 0;
+	  }
+	}
       }
 
       try {
