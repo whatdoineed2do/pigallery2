@@ -2,8 +2,9 @@ import * as path from 'node:path';
 import {promises as fsp} from 'node:fs';
 import {ZipArchive} from 'archiver';
 import {NextFunction, Request, Response} from 'express';
+import sharp from 'sharp';
 import {ErrorCodes, ErrorDTO} from '../../common/entities/Error';
-import {ParentDirectoryDTO,} from '../../common/entities/DirectoryDTO';
+import {ParentDirectoryDTO} from '../../common/entities/DirectoryDTO';
 import {ObjectManagers} from '../model/ObjectManagers';
 import {DirectoryAccessTypes} from '../model/DirectoryAccess';
 import {ListingStats} from '../model/database/GalleryManager';
@@ -15,7 +16,7 @@ import {VideoDTO} from '../../common/entities/VideoDTO';
 import {QueryParams} from '../../common/QueryParams';
 import {VideoProcessing} from '../model/fileaccess/fileprocessing/VideoProcessing';
 import {extractLargestRawPreview} from '../model/fileaccess/fileprocessing/RawPreviewExtractor';
-import {SearchQueryDTO, SearchQueryTypes, TextSearch, TextSearchQueryMatchTypes,} from '../../common/entities/SearchQueryDTO';
+import {SearchQueryDTO, SearchQueryTypes, TextSearch, TextSearchQueryMatchTypes} from '../../common/entities/SearchQueryDTO';
 import {SearchQueryUtils} from '../../common/SearchQueryUtils';
 import {LocationLookupException} from '../exceptions/LocationLookupException';
 import {SearchQueryTooLargeException} from '../exceptions/SearchQueryTooLargeException';
@@ -352,7 +353,6 @@ export class GalleryMWs {
     }
     const fullMediaPath = ProjectPath.resolveInImageFolder(mediaPath);
 
-    // check if file exist
     let fileStat;
     try {
       if (!fullMediaPath) {
@@ -374,6 +374,17 @@ export class GalleryMWs {
 
     req.resultPipe = await GalleryMWs.resolveRawPreview(fullMediaPath, fileStat);
     return next();
+  }
+
+  private static async compressRawPreview(rawPreviewBuffer: Buffer): Promise<Buffer> {
+    return sharp(rawPreviewBuffer)
+      .rotate()
+      .jpeg({
+        quality: 60,
+        mozjpeg: true,
+        chromaSubsampling: '4:2:0',
+      })
+      .toBuffer();
   }
 
   private static async resolveRawPreview(
@@ -402,14 +413,17 @@ export class GalleryMWs {
         return fullMediaPath;
       }
 
-      const tempDir = path.join(ProjectPath.TranscodedFolder, '.raw-preview-cache');
+      const cacheRoot = path.resolve(ProjectPath.TranscodedFolder);
+      const tempDir = path.join(cacheRoot, '.raw-preview-cache');
       await fsp.mkdir(tempDir, {recursive: true});
+
       const safeName =
         Buffer.from(fullMediaPath).toString('base64url') +
         `_${fileStat.mtimeMs}_${fileStat.size}.jpg`;
       const extractedFilePath = path.join(tempDir, safeName);
 
-      await fsp.writeFile(extractedFilePath, previewBuffer);
+      const compressedBuffer = await GalleryMWs.compressRawPreview(previewBuffer);
+      await fsp.writeFile(extractedFilePath, compressedBuffer);
       return extractedFilePath;
     } catch (err) {
       Logger.debug(
