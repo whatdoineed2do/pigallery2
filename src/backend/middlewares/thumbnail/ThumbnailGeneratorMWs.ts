@@ -159,6 +159,19 @@ export class ThumbnailGeneratorMWs {
         size = Config.Media.Photo.thumbnailSizes[0];
       }
 
+      const resolvedMedia = path.resolve(mediaPath);
+      const resolvedTranscoded = path.resolve(ProjectPath.TranscodedFolder);
+      const transcodedPrefix = resolvedTranscoded.endsWith(path.sep)
+        ? resolvedTranscoded
+        : resolvedTranscoded + path.sep;
+
+      if (
+        resolvedMedia.startsWith(transcodedPrefix) ||
+        resolvedMedia.includes(`${path.sep}.raw-preview-cache${path.sep}`)
+      ) {
+        return next();
+      }
+
       try {
         req.resultPipe = await PhotoProcessing.generateThumbnail(
           mediaPath,
