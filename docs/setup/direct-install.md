@@ -36,6 +36,24 @@ unzip master.zip
 cd pigallery2-master
 npm install
 npm run build
+
+npm run create-release -- --languages=en
+sudo mkdir -p /usr/local/pigallery2
+unzip -o path/to/pigallery2-release.zip -d /usr/local/pigallery2
+
+cp -a src/backend/model/diagnostics/image_formats/* \
+  /usr/local/pigallery2/src/backend/model/diagnostics/image_formats/
+
+cd /usr/local/pigallery2
+npm ci --omit=dev
+
+cat > pigallery2 << EOF
+#!/bin/bash
+
+PGPATH=/usr/local/pigallery2
+exec node ${PGPATH}/src/backend/index --config-path=${PGPATH}/config.json --Server-port=8080
+EOF
+chmod +x pigallery2
 ```
 
 ## Running the App
